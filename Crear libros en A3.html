@@ -67,8 +67,14 @@
                     <h3 class="font-bold text-gray-700 uppercase text-xs tracking-wider">Partituras en cola</h3>
                     <span id="file-count" class="bg-band-blue text-white text-xs px-2 py-1 rounded-full">0 archivos</span>
                 </div>
-                <!-- Botones de selección masiva en la parte superior de la lista -->
+                <!-- Botones de deshacer, rehacer y selección masiva en la parte superior de la lista -->
                 <div class="flex items-center gap-2">
+                    <button id="undo-btn" onclick="undoAction()" disabled title="Deshacer (Ctrl + Z)" class="bg-white hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed border border-gray-300 text-gray-700 text-xs px-2.5 py-1.5 rounded font-medium transition flex items-center gap-1">
+                        <i data-lucide="undo-2" class="w-3.5 h-3.5"></i>
+                    </button>
+                    <button id="redo-btn" onclick="redoAction()" disabled title="Rehacer (Ctrl + Y)" class="bg-white hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed border border-gray-300 text-gray-700 text-xs px-2.5 py-1.5 rounded font-medium transition flex items-center gap-1">
+                        <i data-lucide="redo-2" class="w-3.5 h-3.5"></i>
+                    </button>
                     <button onclick="toggleAllCheckboxes(true)" class="bg-white hover:bg-gray-50 border border-gray-300 text-gray-700 text-xs px-3 py-1.5 rounded font-medium transition flex items-center gap-1">
                         <i data-lucide="check-square" class="w-3.5 h-3.5"></i> Seleccionar Todo
                     </button>
@@ -273,7 +279,40 @@
             }
         }
 
+        let undoStack = [];
+        let redoStack = [];
+
+        function saveHistory() {
+            undoStack.push([...filesToProcess]);
+            redoStack = [];
+            updateHistoryButtons();
+        }
+
+        function updateHistoryButtons() {
+            const undoBtn = document.getElementById('undo-btn');
+            const redoBtn = document.getElementById('redo-btn');
+            if (undoBtn) undoBtn.disabled = undoStack.length === 0;
+            if (redoBtn) redoBtn.disabled = redoStack.length === 0;
+        }
+
+        function undoAction() {
+            if (undoStack.length === 0) return;
+            redoStack.push([...filesToProcess]);
+            filesToProcess = undoStack.pop();
+            updateUI();
+            updateHistoryButtons();
+        }
+
+        function redoAction() {
+            if (redoStack.length === 0) return;
+            undoStack.push([...filesToProcess]);
+            filesToProcess = redoStack.pop();
+            updateUI();
+            updateHistoryButtons();
+        }
+
         function removeFile(id) {
+            saveHistory();
             filesToProcess = filesToProcess.filter(f => f.id !== id);
             if (filesToProcess.length === 0) {
                 detectedFolderName = "";
@@ -281,6 +320,21 @@
             }
             updateUI();
         }
+
+        document.addEventListener('keydown', function(e) {
+            if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+
+            if (e.key === 'Delete' && filesToProcess.length > 0) {
+                e.preventDefault();
+                removeFile(filesToProcess[0].id);
+            } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+                e.preventDefault();
+                undoAction();
+            } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+                e.preventDefault();
+                redoAction();
+            }
+        });
 
         function resetApp() {
             filesToProcess = [];
