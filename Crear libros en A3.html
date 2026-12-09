@@ -80,12 +80,33 @@
             <div id="file-list" class="divide-y divide-gray-100">
                 <!-- Los archivos se insertan aquí -->
             </div>
-            <div class="p-6 bg-gray-50 flex justify-end gap-4 border-t border-gray-100">
-                <button onclick="resetApp()" class="text-gray-500 hover:text-red-600 transition text-sm font-medium">Limpiar todo</button>
+            <div class="p-6 bg-gray-50 flex flex-wrap justify-end items-center gap-4 border-t border-gray-100">
+                <button onclick="resetApp()" class="text-gray-500 hover:text-red-600 transition text-sm font-medium mr-auto">Limpiar todo</button>
+                <button id="print-direct-btn" onclick="openPrintModal()" class="bg-band-blue text-white px-6 py-3 rounded-lg hover:bg-blue-800 transition font-bold flex items-center gap-2 shadow-lg" title="Atajo: Ctrl + P">
+                    <i data-lucide="printer" class="w-5 h-5"></i> Imprimir Unificado (Ctrl+P)
+                </button>
                 <button id="process-btn" class="bg-green-600 text-white px-8 py-3 rounded-lg hover:bg-green-700 transition font-bold flex items-center gap-2 shadow-lg">
                     <i data-lucide="download" class="w-5 h-5"></i> Generar ZIP de Impresión
                 </button>
             </div>
+
+        <!-- Modal de Confirmación de Impresión -->
+        <div id="print-modal" class="hidden fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
+            <div class="bg-white rounded-xl shadow-2xl max-w-md w-full p-6 border border-gray-100">
+                <div class="flex items-center gap-3 mb-4 text-band-blue">
+                    <i data-lucide="printer" class="w-7 h-7"></i>
+                    <h3 class="text-xl font-bold">Confirmar Impresión</h3>
+                </div>
+                <p id="print-modal-msg" class="text-gray-600 text-sm mb-6 leading-relaxed"></p>
+                <div id="print-modal-actions" class="flex flex-col gap-3">
+                    <!-- Botones generados dinámicamente -->
+                </div>
+                <button onclick="closePrintModal()" class="mt-4 w-full text-center text-gray-400 hover:text-gray-600 text-sm font-medium py-2 transition">
+                    Cancelar
+                </button>
+            </div>
+        </div>
+        <iframe id="print-iframe" class="hidden"></iframe>
         </div>
 
         <!-- Panel de Procesamiento -->
@@ -520,6 +541,120 @@
                     page.drawPage(img, { x: h, y: 0, rotate: degrees(90) });
                 }
             }
+        }
+
+        // --- Lógica de Impresión Directa y Ctrl + P ---
+        let cachedPrintA3Bytes = null;
+        let cachedPrintA4Bytes = null;
+
+        document.addEventListener('keydown', function(e) {
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p') {
+                if (filesToProcess.length > 0) {
+                    e.preventDefault();
+                    openPrintModal();
+                }
+            }
+        });
+
+        async function openPrintModal() {
+            if (!filesToProcess.length) return;
+
+            document.getElementById('processing-panel').classList.remove('hidden');
+            document.getElementById('processing-text').textContent = 'Preparando documento unificado para imprimir...';
+
+            const mergedA3 = await PDFLib.PDFDocument.create();
+            const mergedA4 = await PDFLib.PDFDocument.create();
+            let hasA3 = false;
+            let hasA4 = false;
+
+            for (const item of filesToProcess) {
+                const arrayBuffer = await item.file.arrayBuffer();
+                const sourcePdf = await PDFLib.PDFDocument.load(arrayBuffer);
+                const pageCount = sourcePdf.getPageCount();
+
+                if (pageCount === 1) {
+                    const processedPdfBytes = await createMultiCopyPdf(sourcePdf, item.copies, false);
+                    hasA4 = true;
+                    const tempPdf = await PDFLib.PDFDocument.load(processedPdfBytes);
+                    const pages = await mergedA4.copyPages(tempPdf, tempPdf.getPageIndices());
+                    pages.forEach(p => mergedA4.addPage(p));
+                } else {
+                    const a3PdfOriginal = await convertToA3Vertical(sourcePdf, item.startOnLeft);
+                    hasA3 = true;
+                    const singleA3PageCount = a3PdfOriginal.getPageCount();
+                    const isImpar = (singleA3PageCount % 2 !== 0);
+
+                    for (let c = 0; c < item.copies; c++) {
+                        const tempPages = await mergedA3.copyPages(a3PdfOriginal, a3PdfOriginal.getPageIndices());
+                        tempPages.forEach(p => mergedA3.addPage(p));
+
+                        if (isImpar) {
+                            const lastPage = a3PdfOriginal.getPage(0);
+                            mergedA3.addPage([lastPage.getWidth(), lastPage.getHeight()]);
+                        }
+                    }
+                }
+            }
+
+            cachedPrintA3Bytes = hasA3 ? await mergedA3.save() : null;
+            cachedPrintA4Bytes = hasA4 ? await mergedA4.save() : null;
+
+            document.getElementById('processing-panel').classList.add('hidden');
+
+            const msgEl = document.getElementById('print-modal-msg');
+            const actionsEl = document.getElementById('print-modal-actions');
+            actionsEl.innerHTML = '';
+
+            if (hasA3 && hasA4) {
+                msgEl.innerHTML = '<strong class="text-amber-600">¡Atención!</strong> Hay partituras unificadas en <strong>A3</strong> y en <strong>A4</strong>. Imprímelas por separado para poder cambiar el tamaño de papel en tu impresora y evitar que salga todo al mismo tamaño.';
+                actionsEl.innerHTML = `
+                    <button onclick="triggerPrint('A3')" class="w-full bg-band-blue text-white py-3 rounded-lg font-bold hover:bg-blue-800 transition flex items-center justify-center gap-2">
+                        <i data-lucide="printer" class="w-4 h-4"></i> Imprimir Unificado en A3
+                    </button>
+                    <button onclick="triggerPrint('A4')" class="w-full bg-band-gold text-white py-3 rounded-lg font-bold hover:bg-amber-700 transition flex items-center justify-center gap-2">
+                        <i data-lucide="printer" class="w-4 h-4"></i> Imprimir Unificado en A4
+                    </button>
+                `;
+            } else if (hasA3) {
+                msgEl.innerHTML = 'Se va a imprimir el lote unificado en formato <strong>A3</strong>. Recuerda seleccionar el tamaño de papel <strong>A3</strong> y la opción de <strong>doble cara</strong> en tu impresora.';
+                actionsEl.innerHTML = `
+                    <button onclick="triggerPrint('A3')" class="w-full bg-band-blue text-white py-3 rounded-lg font-bold hover:bg-blue-800 transition flex items-center justify-center gap-2">
+                        <i data-lucide="printer" class="w-4 h-4"></i> Confirmar e Imprimir en A3
+                    </button>
+                `;
+            } else if (hasA4) {
+                msgEl.innerHTML = 'Se va a imprimir el lote unificado en formato <strong>A4</strong>. Recuerda seleccionar el tamaño de papel <strong>A4</strong> en tu impresora.';
+                actionsEl.innerHTML = `
+                    <button onclick="triggerPrint('A4')" class="w-full bg-band-gold text-white py-3 rounded-lg font-bold hover:bg-amber-700 transition flex items-center justify-center gap-2">
+                        <i data-lucide="printer" class="w-4 h-4"></i> Confirmar e Imprimir en A4
+                    </button>
+                `;
+            }
+
+            lucide.createIcons();
+            document.getElementById('print-modal').classList.remove('hidden');
+        }
+
+        function closePrintModal() {
+            document.getElementById('print-modal').classList.add('hidden');
+        }
+
+        function triggerPrint(format) {
+            const bytes = format === 'A3' ? cachedPrintA3Bytes : cachedPrintA4Bytes;
+            if (!bytes) return;
+
+            const blob = new Blob([bytes], { type: 'application/pdf' });
+            const url = URL.createObjectURL(blob);
+            const iframe = document.getElementById('print-iframe');
+            
+            iframe.onload = function() {
+                setTimeout(() => {
+                    iframe.contentWindow.focus();
+                    iframe.contentWindow.print();
+                }, 150);
+            };
+            iframe.src = url;
+            closePrintModal();
         }
     </script>
 </body>
