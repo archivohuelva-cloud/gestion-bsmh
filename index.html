@@ -66,6 +66,16 @@
             pointer-events: none;
         }
 
+        .bookmark-folder > div:last-child::before {
+            content: "";
+            position: absolute;
+            top: -12px;
+            left: 0;
+            right: 0;
+            height: 12px;
+            background: transparent;
+        }
+
         .bookmark-folder:hover > div:last-child,
         .show-dropdown {
             visibility: visible !important;
