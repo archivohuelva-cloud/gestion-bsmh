@@ -1053,11 +1053,15 @@
     }
 
     function appendBookmarkRow(menu, bm) {
+        if (window.innerWidth > 768) {
+            menu.style.width = 'max-content';
+            menu.style.minWidth = '13rem';
+        }
         const row = document.createElement('div');
-        row.className = 'custom-bm-item flex items-center justify-between px-4 py-2 text-xs text-slate-700 hover:bg-slate-50 group/bm';
+        row.className = 'custom-bm-item flex items-center justify-between gap-4 px-4 py-2 text-xs text-slate-700 hover:bg-slate-50 group/bm';
         row.innerHTML = `
-            <a href="${bm.url}" target="_blank" class="flex-1 hover:text-[#0000bd] truncate pr-2">● ${bm.title}</a>
-            <button type="button" onclick="deleteCustomBookmark('${bm.id}', event)" title="Eliminar marcador" class="text-red-400 hover:text-red-600 font-bold px-1">✕</button>
+            <a href="${bm.url}" target="_blank" class="flex-1 hover:text-[#0000bd] whitespace-nowrap">● ${bm.title}</a>
+            <button type="button" onclick="deleteCustomBookmark('${bm.id}', event)" title="Eliminar marcador" class="text-red-400 hover:text-red-600 font-bold px-1 shrink-0">✕</button>
         `;
         menu.appendChild(row);
     }
