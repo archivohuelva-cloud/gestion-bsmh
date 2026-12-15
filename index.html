@@ -1611,6 +1611,297 @@
     </div>
 </section>
 
+<!-- ================= MODO REORDENAR TARJETAS ESTILO iOS ================= -->
+<style>
+    @keyframes iosJiggle {
+        0% { transform: rotate(-1.2deg) translateX(-1px); }
+        50% { transform: rotate(1.2deg) translateX(1px); }
+        100% { transform: rotate(-1.2deg) translateX(-1px); }
+    }
+
+    section.max-w-7xl > div.grid > a {
+        -webkit-user-drag: none;
+        user-drag: none;
+        -webkit-touch-callout: none;
+    }
+
+    .ios-jiggle-active > a {
+        animation: iosJiggle 0.26s infinite ease-in-out;
+        cursor: grab !important;
+        user-select: none;
+        -webkit-user-select: none;
+        touch-action: none;
+        position: relative;
+    }
+
+    .ios-jiggle-active > a:nth-child(even) {
+        animation-delay: -0.13s;
+    }
+
+    /* Hueco fantasma en la rejilla mientras se arrastra */
+    .ios-jiggle-active > a.dragging-placeholder {
+        animation: none !important;
+        opacity: 0.2 !important;
+        transform: scale(0.95) !important;
+        border-style: dashed !important;
+    }
+
+    /* Clon flotante que sigue al cursor sin interrupciones */
+    .ios-floating-clone {
+        position: fixed !important;
+        z-index: 9999 !important;
+        pointer-events: none !important;
+        margin: 0 !important;
+        transform: scale(1.08) rotate(1.5deg) !important;
+        box-shadow: 0 22px 35px -5px rgba(0, 0, 0, 0.25), 0 10px 15px -5px rgba(0, 0, 0, 0.15) !important;
+        opacity: 0.96 !important;
+        cursor: grabbing !important;
+        transition: none !important;
+        animation: none !important;
+    }
+
+    #ios-edit-done-bar {
+        display: none;
+        position: fixed;
+        bottom: 24px;
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 999;
+        background: #0f172a;
+        color: white;
+        padding: 10px 22px;
+        border-radius: 9999px;
+        box-shadow: 0 10px 25px rgba(0, 0, 0, 0.3);
+        align-items: center;
+        gap: 14px;
+        font-size: 13px;
+        font-weight: 700;
+    }
+
+    #ios-edit-done-bar.visible {
+        display: flex;
+    }
+</style>
+
+<div id="ios-edit-done-bar">
+    <span>Arrastra las tarjetas para reordenar</span>
+    <button type="button" onclick="exitIosEditMode()" class="bg-blue-600 hover:bg-blue-500 text-white px-4 py-1.5 rounded-full text-xs font-extrabold uppercase tracking-wider transition cursor-pointer">
+        Listo
+    </button>
+</div>
+
+<script>
+    (function() {
+        const STORAGE_KEY = 'bsmh_tools_order_v1';
+        let isEditMode = false;
+        let pressTimer = null;
+        let draggedCard = null;
+        let floatingClone = null;
+        let offsetX = 0, offsetY = 0;
+        let startX = 0, startY = 0;
+
+        function getGrid() {
+            return document.querySelector('section.max-w-7xl > div.grid');
+        }
+
+        function getCardId(card) {
+            const span = card.querySelector('span');
+            return span ? span.textContent.trim() : card.getAttribute('href');
+        }
+
+        function saveOrder() {
+            const grid = getGrid();
+            if (!grid) return;
+            const order = Array.from(grid.children).map(getCardId);
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(order));
+        }
+
+        function loadOrder() {
+            const grid = getGrid();
+            if (!grid) return;
+            const saved = localStorage.getItem(STORAGE_KEY);
+            if (!saved) return;
+            try {
+                const order = JSON.parse(saved);
+                const cards = Array.from(grid.children);
+                const cardMap = new Map(cards.map(c => [getCardId(c), c]));
+                order.forEach(id => {
+                    const card = cardMap.get(id);
+                    if (card) {
+                        grid.appendChild(card);
+                        cardMap.delete(id);
+                    }
+                });
+                cardMap.forEach(card => grid.appendChild(card));
+            } catch (e) {
+                console.warn('Error cargando orden de tarjetas:', e);
+            }
+        }
+
+        function createFloatingClone(card, clientX, clientY) {
+            removeFloatingClone();
+            const rect = card.getBoundingClientRect();
+            offsetX = clientX - rect.left;
+            offsetY = clientY - rect.top;
+
+            floatingClone = card.cloneNode(true);
+            floatingClone.classList.add('ios-floating-clone');
+            floatingClone.style.width = rect.width + 'px';
+            floatingClone.style.height = rect.height + 'px';
+            floatingClone.style.left = (clientX - offsetX) + 'px';
+            floatingClone.style.top = (clientY - offsetY) + 'px';
+            document.body.appendChild(floatingClone);
+
+            card.classList.add('dragging-placeholder');
+        }
+
+        function moveFloatingClone(clientX, clientY) {
+            if (!floatingClone) return;
+            floatingClone.style.left = (clientX - offsetX) + 'px';
+            floatingClone.style.top = (clientY - offsetY) + 'px';
+        }
+
+        function removeFloatingClone() {
+            if (floatingClone && floatingClone.parentNode) {
+                floatingClone.parentNode.removeChild(floatingClone);
+            }
+            floatingClone = null;
+        }
+
+        window.enterIosEditMode = function() {
+            if (isEditMode) return;
+            isEditMode = true;
+            const grid = getGrid();
+            const bar = document.getElementById('ios-edit-done-bar');
+            if (grid) grid.classList.add('ios-jiggle-active');
+            if (bar) bar.classList.add('visible');
+            if (navigator.vibrate) navigator.vibrate(40);
+        };
+
+        window.exitIosEditMode = function() {
+            isEditMode = false;
+            draggedCard = null;
+            removeFloatingClone();
+            const grid = getGrid();
+            const bar = document.getElementById('ios-edit-done-bar');
+            if (grid) {
+                grid.classList.remove('ios-jiggle-active');
+                Array.from(grid.children).forEach(c => c.classList.remove('dragging-placeholder'));
+            }
+            if (bar) bar.classList.remove('visible');
+            saveOrder();
+        };
+
+        function handleGlobalMove(e) {
+            if (!isEditMode && pressTimer) {
+                if (Math.hypot(e.clientX - startX, e.clientY - startY) > 10) {
+                    clearTimeout(pressTimer);
+                    pressTimer = null;
+                }
+                return;
+            }
+
+            if (isEditMode && draggedCard) {
+                e.preventDefault();
+                moveFloatingClone(e.clientX, e.clientY);
+
+                const grid = getGrid();
+                if (!grid) return;
+
+                const elemBelow = document.elementFromPoint(e.clientX, e.clientY);
+                if (!elemBelow) return;
+
+                const targetCard = elemBelow.closest('section.max-w-7xl > div.grid > a');
+                if (targetCard && targetCard !== draggedCard && targetCard.parentNode === grid) {
+                    const children = Array.from(grid.children);
+                    const draggedIdx = children.indexOf(draggedCard);
+                    const targetIdx = children.indexOf(targetCard);
+
+                    if (draggedIdx < targetIdx) {
+                        grid.insertBefore(draggedCard, targetCard.nextSibling);
+                    } else {
+                        grid.insertBefore(draggedCard, targetCard);
+                    }
+                }
+            }
+        }
+
+        function handleGlobalEnd() {
+            if (pressTimer) {
+                clearTimeout(pressTimer);
+                pressTimer = null;
+            }
+            if (draggedCard) {
+                draggedCard.classList.remove('dragging-placeholder');
+                draggedCard = null;
+                removeFloatingClone();
+                saveOrder();
+            }
+        }
+
+        function initCards() {
+            const grid = getGrid();
+            if (!grid) return;
+            loadOrder();
+
+            const cards = Array.from(grid.children);
+
+            cards.forEach(card => {
+                // Bloquear arrastre nativo de enlaces del navegador
+                card.setAttribute('draggable', 'false');
+                card.addEventListener('dragstart', function(e) {
+                    e.preventDefault();
+                });
+
+                // Evitar abrir el enlace cuando estamos en modo edición
+                card.addEventListener('click', function(e) {
+                    if (isEditMode) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                    }
+                });
+
+                // Inicio de pulsación (ratón o táctil)
+                card.addEventListener('pointerdown', function(e) {
+                    if (e.button !== 0 && e.pointerType === 'mouse') return;
+                    startX = e.clientX;
+                    startY = e.clientY;
+
+                    if (isEditMode) {
+                        e.preventDefault();
+                        draggedCard = card;
+                        createFloatingClone(card, e.clientX, e.clientY);
+                    } else {
+                        pressTimer = setTimeout(() => {
+                            enterIosEditMode();
+                            draggedCard = card;
+                            createFloatingClone(card, startX, startY);
+                        }, 700);
+                    }
+                });
+            });
+
+            // Eventos globales en window para que el arrastre nunca se interrumpa
+            window.addEventListener('pointermove', handleGlobalMove, { passive: false });
+            window.addEventListener('pointerup', handleGlobalEnd);
+            window.addEventListener('pointercancel', handleGlobalEnd);
+
+            // Salir con tecla ESC
+            window.addEventListener('keydown', function(e) {
+                if ((e.key === 'Escape' || e.key === 'Esc') && isEditMode) {
+                    exitIosEditMode();
+                }
+            });
+        }
+
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', initCards);
+        } else {
+            initCards();
+        }
+    })();
+</script>
+
 <!-- ================= DESPLEGABLE FILAS 2 Y 3 (SOLO WEB) ================= -->
 <style>
     /* Ocultar el botón de flecha en móvil */
