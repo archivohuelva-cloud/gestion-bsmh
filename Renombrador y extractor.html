@@ -26,7 +26,7 @@
         #extractor-viewer { flex: 1; display: flex; flex-direction: column; overflow: hidden; position: relative; }
         #extractor-sidebar { width: 350px; background: white; border-left: 1px solid #e2e8f0; display: flex; flex-direction: column; z-index: 110; }
         .canvas-container { flex: 1; overflow: auto; display: flex; justify-content: center; align-items: flex-start; padding: 20px; background: #333; }
-        #extractor-canvas { box-shadow: 0 0 20px rgba(0,0,0,0.5); max-width: 100%; }
+        #extractor-canvas { box-shadow: 0 0 20px rgba(0,0,0,0.5); }
         
         .search-dropdown { position: relative; width: 100%; }
         .search-results { 
@@ -150,6 +150,8 @@
                         <button onclick="changeExtPage(1)" class="bg-gray-700 px-3 py-1 rounded hover:bg-gray-600"><i class="fas fa-chevron-right"></i></button>
                     </div>
                     <div class="flex items-center gap-3">
+                        <button onclick="changeExtZoom(-0.2)" title="Alejar (-)" class="bg-gray-700 p-2 rounded hover:bg-gray-600"><i class="fas fa-search-minus"></i></button>
+                        <button onclick="changeExtZoom(0.2)" title="Acercar (+)" class="bg-gray-700 p-2 rounded hover:bg-gray-600"><i class="fas fa-search-plus"></i></button>
                         <button onclick="undoExt()" title="Deshacer (Ctrl+Z)" class="bg-gray-700 p-2 rounded hover:bg-gray-600"><i class="fas fa-undo"></i></button>
                         <button onclick="redoExt()" title="Rehacer (Ctrl+Y)" class="bg-gray-700 p-2 rounded hover:bg-gray-600"><i class="fas fa-redo"></i></button>
                         <button onclick="openQueueModal()" class="relative bg-blue-600 hover:bg-blue-700 text-white px-3 py-2 rounded-lg font-bold flex items-center gap-2 transition shadow" title="Ver cola de impresión">
@@ -357,6 +359,7 @@
             ext_selected_inst: null,
             ext_batch_mode: false,
             ext_batch_size: 0,
+            ext_zoom: null,
             
             // Estado Modal
             currentModalPage: 1,
@@ -894,11 +897,25 @@
             state.ext_history = [];
             state.ext_redo_stack = [];
             state.ext_batch_mode = false;
+            state.ext_zoom = null;
             document.getElementById('extractor-workspace').style.display = 'flex';
             updateExtViewer();
             renderExtQueue();
             hideLoading();
         }
+
+        function changeExtZoom(delta) {
+            if (!state.ext_pdf_doc || state.ext_pages_pool.length === 0) return;
+            state.ext_zoom = Math.max(0.2, Math.min(4.0, (state.ext_zoom || 1) + delta));
+            updateExtViewer();
+        }
+
+        document.getElementById('ext-canvas-container').addEventListener('wheel', (e) => {
+            if (document.getElementById('extractor-workspace').style.display === 'flex' && state.ext_pdf_doc) {
+                e.preventDefault();
+                changeExtZoom(e.deltaY < 0 ? 0.15 : -0.15);
+            }
+        }, { passive: false });
 
         async function updateExtViewer() {
             if (state.ext_pages_pool.length === 0) {
@@ -909,7 +926,14 @@
             }
             const pNum = state.ext_pages_pool[state.ext_current_idx];
             const page = await state.ext_pdf_doc.getPage(pNum);
-            const viewport = page.getViewport({scale: 1.5});
+            const container = document.getElementById('ext-canvas-container');
+            if (state.ext_zoom === null) {
+                const unscaledViewport = page.getViewport({ scale: 1 });
+                const scaleX = (container.clientWidth - 40) / unscaledViewport.width;
+                const scaleY = (container.clientHeight - 40) / unscaledViewport.height;
+                state.ext_zoom = Math.min(scaleX, scaleY);
+            }
+            const viewport = page.getViewport({ scale: state.ext_zoom });
             const canvas = document.getElementById('extractor-canvas');
             const context = canvas.getContext('2d');
             canvas.height = viewport.height;
