@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Eliminar 1ª página de portada</title>
+    <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    
+    <style>
+        body {
+            font-family: system-ui, -apple-system, sans-serif;
+            background-color: #f4f6f9;
+            color: #333;
+            max-width: 700px;
+            margin: 40px auto;
+            padding: 20px;
+        }
+        .card {
+            background: white;
+            padding: 30px;
+            border-radius: 12px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.08);
+        }
+        h1 {
+            margin-top: 0;
+            font-size: 1.5rem;
+            color: #1a1a1a;
+        }
+        .upload-box {
+            border: 2px dashed #94a3b8;
+            border-radius: 8px;
+            padding: 30px 20px;
+            text-align: center;
+            margin: 20px 0;
+            background-color: #f8fafc;
+            transition: all 0.2s ease;
+        }
+        .upload-box.dragover {
+            border-color: #2563eb;
+            background-color: #eff6ff;
+        }
+        .btn-group {
+            display: flex;
+            gap: 10px;
+            justify-content: center;
+            flex-wrap: wrap;
+            margin-top: 15px;
+        }
+        .btn-secondary {
+            background-color: #ffffff;
+            color: #1e293b;
+            border: 1px solid #cbd5e1;
+            padding: 10px 16px;
+            font-size: 0.9rem;
+            font-weight: 600;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: background-color 0.2s;
+        }
+        .btn-secondary:hover {
+            background-color: #f1f5f9;
+        }
+        .options {
+            margin: 20px 0;
+            padding: 15px;
+            background-color: #eef2ff;
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .options input[type="checkbox"] {
+            width: 18px;
+            height: 18px;
+            cursor: pointer;
+        }
+        .options label {
+            font-weight: 500;
+            cursor: pointer;
+        }
+        .btn-primary {
+            background-color: #2563eb;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            font-size: 1rem;
+            font-weight: 600;
+            border-radius: 8px;
+            cursor: pointer;
+            width: 100%;
+            transition: background-color 0.2s;
+        }
+        .btn-primary:hover:not(:disabled) {
+            background-color: #1d4ed8;
+        }
+        .btn-primary:disabled {
+            background-color: #94a3b8;
+            cursor: not-allowed;
+        }
+        #status {
+            margin-top: 20px;
+            font-size: 0.9rem;
+            color: #475569;
+        }
+        #log {
+            margin-top: 10px;
+            max-height: 200px;
+            overflow-y: auto;
+            background: #1e293b;
+            color: #e2e8f0;
+            padding: 12px;
+            border-radius: 6px;
+            font-family: monospace;
+            font-size: 0.85rem;
+            display: none;
+        }
+        .hint {
+            font-size: 0.8rem;
+            color: #64748b;
+            margin-top: 8px;
+        }
+    </style>
+</head>
+<body>
+
+<div class="card">
+    <h1>Eliminar la 1ª página de portada de las partichelas</h1>
+    <p>Esta herramienta está diseñada para eliminar la 1ª página de las partichelas (y también guiones) que traen una página de portada con el título e instrumento y posteriormente en la 2ª página viene la partichela con la música. Para no imprimir todas las portadas de cada partichela, se elimina de una sola vez todas las portadas.</p>
+
+    <div class="upload-box" id="dropZone">
+        <p style="margin: 0; font-weight: 500;">Arrastra aquí tus PDFs o una carpeta</p>
+        <p class="hint">O utiliza uno de los siguientes botones:</p>
+        
+        <div class="btn-group">
+            <!-- Selector de carpeta -->
+            <input type="file" id="folderInput" webkitdirectory directory multiple hidden>
+            <button type="button" class="btn-secondary" onclick="document.getElementById('folderInput').click()">
+                📁 Seleccionar Carpeta
+            </button>
+
+            <!-- Selector de múltiples archivos -->
+            <input type="file" id="filesInput" accept=".pdf" multiple hidden>
+            <button type="button" class="btn-secondary" onclick="document.getElementById('filesInput').click()">
+                📄 Seleccionar Archivos PDF
+            </button>
+        </div>
+        <p class="hint">(Nota: Al seleccionar carpeta, Windows oculta los archivos pero al pulsar "Cargar" los leerá)</p>
+        <p id="fileCount" style="margin-top: 15px; font-weight: bold; color: #2563eb; margin-bottom: 0;"></p>
+    </div>
+
+    <div class="options">
+        <input type="checkbox" id="removeFirstPage" checked>
+        <label for="removeFirstPage">Eliminar la primera página de cada PDF</label>
+    </div>
+
+    <button id="processBtn" class="btn-primary" disabled>Procesar y Exportar ZIP</button>
+
+    <div id="status"></div>
+    <div id="log"></div>
+</div>
+
+<script>
+    const folderInput = document.getElementById('folderInput');
+    const filesInput = document.getElementById('filesInput');
+    const dropZone = document.getElementById('dropZone');
+    const removeFirstPageCheckbox = document.getElementById('removeFirstPage');
+    const processBtn = document.getElementById('processBtn');
+    const fileCountDisplay = document.getElementById('fileCount');
+    const statusDisplay = document.getElementById('status');
+    const logDisplay = document.getElementById('log');
+
+    let pdfFiles = [];
+
+    function handleFiles(filesList) {
+        const files = Array.from(filesList);
+        pdfFiles = files.filter(file => file.name.toLowerCase().endsWith('.pdf'));
+
+        if (pdfFiles.length > 0) {
+            fileCountDisplay.textContent = `✅ Se encontraron ${pdfFiles.length} archivos PDF listos para procesar.`;
+            processBtn.disabled = false;
+        } else {
+            fileCountDisplay.textContent = '❌ No se encontraron archivos PDF.';
+            processBtn.disabled = true;
+        }
+        statusDisplay.textContent = '';
+        logDisplay.style.display = 'none';
+        logDisplay.innerHTML = '';
+    }
+
+    folderInput.addEventListener('change', (e) => handleFiles(e.target.files));
+    filesInput.addEventListener('change', (e) => handleFiles(e.target.files));
+
+    // Soporte para Arrastrar y Soltar (Drag & Drop)
+    dropZone.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        dropZone.classList.add('dragover');
+    });
+
+    dropZone.addEventListener('dragleave', () => {
+        dropZone.classList.remove('dragover');
+    });
+
+    dropZone.addEventListener('drop', async (e) => {
+        e.preventDefault();
+        dropZone.classList.remove('dragover');
+        
+        const items = e.dataTransfer.items;
+        const collectedFiles = [];
+
+        // Función recursiva para leer carpetas si se arrastran
+        async function traverseFileTree(item, path = '') {
+            if (item.isFile) {
+                const file = await new Promise((resolve) => item.file(resolve));
+                if (file.name.toLowerCase().endsWith('.pdf')) {
+                    // Guardamos la ruta relativa manualmente
+                    file.customPath = path + file.name;
+                    collectedFiles.push(file);
+                }
+            } else if (item.isDirectory) {
+                const dirReader = item.createReader();
+                const entries = await new Promise((resolve) => dirReader.readEntries(resolve));
+                for (const entry of entries) {
+                    await traverseFileTree(entry, path + item.name + '/');
+                }
+            }
+        }
+
+        if (items) {
+            const promises = [];
+            for (let i = 0; i < items.length; i++) {
+                const item = items[i].webkitGetAsEntry();
+                if (item) {
+                    promises.push(traverseFileTree(item));
+                }
+            }
+            await Promise.all(promises);
+            handleFiles(collectedFiles);
+        } else {
+            handleFiles(e.dataTransfer.files);
+        }
+    });
+
+    function addLog(message) {
+        logDisplay.style.display = 'block';
+        logDisplay.innerHTML += `<div>> ${message}</div>`;
+        logDisplay.scrollTop = logDisplay.scrollHeight;
+    }
+
+    processBtn.addEventListener('click', async () => {
+        if (pdfFiles.length === 0) return;
+
+        processBtn.disabled = true;
+        const shouldRemoveFirst = removeFirstPageCheckbox.checked;
+        const zip = new JSZip();
+        const { PDFDocument } = PDFLib;
+
+        statusDisplay.textContent = 'Procesando archivos... por favor espera.';
+        logDisplay.innerHTML = '';
+        addLog(`Iniciando proceso para ${pdfFiles.length} archivos...`);
+
+        let processedCount = 0;
+
+        for (const file of pdfFiles) {
+            try {
+                const arrayBuffer = await file.arrayBuffer();
+                const filePathInZip = file.customPath || file.webkitRelativePath || file.name;
+                
+                if (shouldRemoveFirst) {
+                    const pdfDoc = await PDFDocument.load(arrayBuffer);
+                    const pageCount = pdfDoc.getPageCount();
+
+                    if (pageCount > 1) {
+                        pdfDoc.removePage(0);
+                        const modifiedPdfBytes = await pdfDoc.save();
+                        zip.file(filePathInZip, modifiedPdfBytes);
+                        addLog(`OK: ${file.name} (1ª página eliminada, quedan ${pageCount - 1})`);
+                    } else {
+                        zip.file(filePathInZip, arrayBuffer);
+                        addLog(`AVISO: ${file.name} solo tiene 1 página. Se incluyó sin modificar.`);
+                    }
+                } else {
+                    zip.file(filePathInZip, arrayBuffer);
+                    addLog(`OK: ${file.name} (sin cambios)`);
+                }
+
+                processedCount++;
+                statusDisplay.textContent = `Procesando ${processedCount} de ${pdfFiles.length}...`;
+
+            } catch (error) {
+                console.error(error);
+                addLog(`ERROR en ${file.name}: No se pudo procesar (puede estar protegido o dañado).`);
+            }
+        }
+
+        statusDisplay.textContent = 'Generando archivo ZIP...';
+        addLog('Comprimiendo archivos en ZIP...');
+
+        try {
+            const zipContent = await zip.generateAsync({ type: 'blob' });
+            const downloadUrl = URL.createObjectURL(zipContent);
+            const a = document.createElement('a');
+            a.href = downloadUrl;
+            a.download = 'pdfs_procesados.zip';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(downloadUrl);
+
+            statusDisplay.textContent = '¡Listo! Descarga iniciada.';
+            addLog('¡ZIP generado y descargado con éxito!');
+        } catch (error) {
+            statusDisplay.textContent = 'Error al generar el archivo ZIP.';
+            addLog(`ERROR al comprimir: ${error.message}`);
+        } finally {
+            processBtn.disabled = false;
+        }
+    });
+</script>
+
+</body>
+</html>
