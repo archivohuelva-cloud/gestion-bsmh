@@ -6453,8 +6453,20 @@ function deleteCurrentEvent() {
 }
 
 document.querySelectorAll('.modal-overlay').forEach(overlay => {
+  let mouseDownOnOverlay = false;
+
+  overlay.addEventListener('mousedown', (e) => {
+    mouseDownOnOverlay = (e.target === overlay);
+  });
+
   overlay.addEventListener('click', (e) => {
-    if (e.target === overlay) overlay.classList.remove('open');
+    // Evitar que el modal de añadir/editar se cierre al hacer clic fuera o al seleccionar texto
+    if (overlay.id === 'add-modal') return;
+
+    if (e.target === overlay && mouseDownOnOverlay) {
+      overlay.classList.remove('open');
+    }
+    mouseDownOnOverlay = false;
   });
 });
 
