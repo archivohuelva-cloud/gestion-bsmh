@@ -1052,18 +1052,66 @@
         document.getElementById('bookmark-modal').classList.add('hidden');
     }
 
+    let draggedBmRow = null;
+
     function appendBookmarkRow(menu, bm) {
         if (window.innerWidth > 768) {
             menu.style.width = 'max-content';
             menu.style.minWidth = '13rem';
         }
         const row = document.createElement('div');
-        row.className = 'custom-bm-item flex items-center justify-between gap-4 px-4 py-2 text-xs text-slate-700 hover:bg-slate-50 group/bm';
+        row.className = 'custom-bm-item flex items-center justify-between gap-3 px-3 py-2 text-xs text-slate-700 hover:bg-slate-50 group/bm';
+        row.draggable = true;
+        row.dataset.bmId = String(bm.id);
+        row.dataset.bmCat = bm.category;
+
         row.innerHTML = `
-            <a href="${bm.url}" target="_blank" class="flex-1 hover:text-[#0000bd] whitespace-nowrap">● ${bm.title}</a>
+            <span class="cursor-grab active:cursor-grabbing text-slate-300 hover:text-slate-500 select-none shrink-0" title="Arrastrar para ordenar">⋮⋮</span>
+            <a href="${bm.url}" target="_blank" draggable="false" class="flex-1 hover:text-[#0000bd] whitespace-nowrap">● ${bm.title}</a>
             <button type="button" onclick="deleteCustomBookmark('${bm.id}', event)" title="Eliminar marcador" class="text-red-400 hover:text-red-600 font-bold px-1 shrink-0">✕</button>
         `;
+
+        row.addEventListener('dragstart', (e) => {
+            draggedBmRow = row;
+            row.style.opacity = '0.4';
+            menu.classList.add('show-dropdown');
+            e.dataTransfer.effectAllowed = 'move';
+        });
+
+        row.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            if (!draggedBmRow || draggedBmRow === row || draggedBmRow.parentNode !== menu) return;
+            const rect = row.getBoundingClientRect();
+            const next = (e.clientY - rect.top) / (rect.bottom - rect.top) > 0.5;
+            menu.insertBefore(draggedBmRow, next ? row.nextSibling : row);
+        });
+
+        row.addEventListener('drop', (e) => {
+            e.preventDefault();
+            if (!draggedBmRow || draggedBmRow.parentNode !== menu) return;
+            reorderBookmarksFromMenu(menu, bm.category);
+        });
+
+        row.addEventListener('dragend', () => {
+            row.style.opacity = '1';
+            draggedBmRow = null;
+        });
+
         menu.appendChild(row);
+    }
+
+    function reorderBookmarksFromMenu(menu, category) {
+        const orderedIds = Array.from(menu.querySelectorAll('.custom-bm-item[data-bm-id]'))
+            .filter(el => el.dataset.bmCat === category)
+            .map(el => String(el.dataset.bmId));
+
+        const otherBms = customBookmarks.filter(b => b.category !== category);
+        const reorderedCatBms = orderedIds
+            .map(id => customBookmarks.find(b => String(b.id) === id))
+            .filter(Boolean);
+
+        customBookmarks = [...otherBms, ...reorderedCatBms];
+        syncCustomBookmarks();
     }
 
     function createSubfolderElement(mainMenu, subName) {
@@ -1204,7 +1252,8 @@
 
     function confirmDeleteBookmark() {
         if (pendingDeleteBmId) {
-            customBookmarks = customBookmarks.filter(b => b.id !== pendingDeleteBmId);
+            const targetId = String(pendingDeleteBmId);
+            customBookmarks = customBookmarks.filter(b => String(b.id) !== targetId);
             pendingDeleteBmId = null;
             syncCustomBookmarks();
         }
