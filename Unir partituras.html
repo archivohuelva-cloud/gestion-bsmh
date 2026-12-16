@@ -66,6 +66,17 @@
             </div>
         </div>
 
+        <!-- Barra de progreso de carga -->
+        <div id="progressContainer" class="mt-4 hidden bg-white p-4 rounded-xl border border-blue-100 shadow-sm">
+            <div class="flex justify-between items-center mb-1.5">
+                <span id="progressText" class="text-xs font-bold text-gray-700">Escaneando carpetas...</span>
+                <span id="progressPercent" class="text-xs font-bold text-blue-600">0%</span>
+            </div>
+            <div class="w-full bg-gray-200 rounded-full h-2.5 overflow-hidden">
+                <div id="progressBar" class="bg-blue-600 h-2.5 rounded-full transition-all duration-150" style="width: 0%"></div>
+            </div>
+        </div>
+
         <!-- List Section -->
         <div id="listContainer" class="mt-6 hidden">
             <div class="flex items-center justify-between mb-3 px-2 bg-gray-200 p-2 rounded-lg">
@@ -430,7 +441,17 @@
                 }
             }
 
+            const progressContainer = document.getElementById('progressContainer');
+            const progressText = document.getElementById('progressText');
+            const progressPercent = document.getElementById('progressPercent');
+            const progressBar = document.getElementById('progressBar');
+
             if (items && items.length > 0 && items[0].webkitGetAsEntry) {
+                progressContainer.classList.remove('hidden');
+                progressText.innerText = 'Escaneando carpetas...';
+                progressPercent.innerText = '0%';
+                progressBar.style.width = '0%';
+
                 let allFiles = [];
                 const promises = [];
 
@@ -446,6 +467,8 @@
 
                 if (allFiles.length > 0) {
                     handleFiles(allFiles);
+                } else {
+                    progressContainer.classList.add('hidden');
                 }
             } else if (files && files.length > 0) {
                 handleFiles(files);
@@ -659,9 +682,22 @@
 
         async function handleFiles(files) {
             const validFiles = Array.from(files).filter(f => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf'));
-            if (validFiles.length === 0) return;
-            
-            const newFiles = await Promise.all(validFiles.map(async (file) => {
+            const progressContainer = document.getElementById('progressContainer');
+            const progressText = document.getElementById('progressText');
+            const progressPercent = document.getElementById('progressPercent');
+            const progressBar = document.getElementById('progressBar');
+
+            if (validFiles.length === 0) {
+                progressContainer.classList.add('hidden');
+                return;
+            }
+
+            progressContainer.classList.remove('hidden');
+            const total = validFiles.length;
+            const newFiles = [];
+
+            for (let i = 0; i < total; i++) {
+                const file = validFiles[i];
                 const id = Math.random().toString(36).substr(2, 9);
                 let pageCount = 0;
                 try {
@@ -671,15 +707,24 @@
                 } catch (e) {
                     console.error('Error al leer PDF', e);
                 }
-                return {
+
+                newFiles.push({
                     id: id,
                     file: file,
                     copies: 1,
                     name: file.name,
                     pageCount: pageCount,
                     folder: file._folderName || 'Archivos sueltos'
-                };
-            }));
+                });
+
+                const percent = Math.round(((i + 1) / total) * 100);
+                progressText.innerText = `Cargando partituras... (${i + 1} / ${total})`;
+                progressPercent.innerText = `${percent}%`;
+                progressBar.style.width = `${percent}%`;
+
+                // Cede el hilo al navegador para que la barra se actualice sin bloquear la pantalla
+                await new Promise(r => setTimeout(r, 0));
+            }
 
             const baseList = bsmhCheckbox.checked && originalUploadedFiles.length > 0 ? originalUploadedFiles : uploadedFiles;
             uploadedFiles = [...baseList, ...newFiles].sort((a, b) => {
@@ -692,7 +737,10 @@
             }
 
             renderList();
-            fileInput.value = ''; 
+            fileInput.value = '';
+            setTimeout(() => {
+                progressContainer.classList.add('hidden');
+            }, 400);
         }
 
         function renderList() {
