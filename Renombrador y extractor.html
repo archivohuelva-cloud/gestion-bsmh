@@ -1426,16 +1426,32 @@
 
                 for (const item of state.ext_queue) {
                     const newPdf = await PDFLib.PDFDocument.create();
-                    const copiedPages = await newPdf.copyPages(pdfDoc, item.pags.map(p => p - 1));
-                    copiedPages.forEach((p, idx) => {
-                        const origPageNum = item.pags[idx];
-                        const extraRot = state.ext_rotations[origPageNum] || 0;
-                        if (extraRot !== 0) {
-                            const currentRot = p.getRotation().angle || 0;
-                            p.setRotation(PDFLib.degrees((currentRot + extraRot) % 360));
+                    if (pdfDoc.isEncrypted) {
+                        for (const origPageNum of item.pags) {
+                            const page = await state.ext_pdf_doc.getPage(origPageNum);
+                            const rot = (page.rotate + (state.ext_rotations[origPageNum] || 0)) % 360;
+                            const viewport = page.getViewport({ scale: 2.0, rotation: rot });
+                            const canvas = document.createElement('canvas');
+                            canvas.width = viewport.width;
+                            canvas.height = viewport.height;
+                            await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+                            const imgBytes = await fetch(canvas.toDataURL('image/jpeg', 0.92)).then(r => r.arrayBuffer());
+                            const jpgImage = await newPdf.embedJpg(imgBytes);
+                            const pdfPage = newPdf.addPage([viewport.width / 2, viewport.height / 2]);
+                            pdfPage.drawImage(jpgImage, { x: 0, y: 0, width: viewport.width / 2, height: viewport.height / 2 });
                         }
-                        newPdf.addPage(p);
-                    });
+                    } else {
+                        const copiedPages = await newPdf.copyPages(pdfDoc, item.pags.map(p => p - 1));
+                        copiedPages.forEach((p, idx) => {
+                            const origPageNum = item.pags[idx];
+                            const extraRot = state.ext_rotations[origPageNum] || 0;
+                            if (extraRot !== 0) {
+                                const currentRot = p.getRotation().angle || 0;
+                                p.setRotation(PDFLib.degrees((currentRot + extraRot) % 360));
+                            }
+                            newPdf.addPage(p);
+                        });
+                    }
                     
                     let prefijo;
                     const normNombre = (item.nombre || "").toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
