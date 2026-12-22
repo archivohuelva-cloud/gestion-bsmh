@@ -45,7 +45,7 @@
         /* Estilos Renombrador Beta 2 */
         input::-webkit-outer-spin-button, input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
         input[type=number] { -moz-appearance: textfield; }
-        #pdf-modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.85); z-index: 200; align-items: center; justify-content: center; }
+        #pdf-modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.85); z-index: 280; align-items: center; justify-content: center; }
         #pdf-modal-content { background: white; width: 95%; height: 95%; border-radius: 8px; position: relative; display: flex; flex-direction: column; }
     </style>
 </head>
@@ -149,11 +149,37 @@
                         <span class="font-mono">Página <span id="ext-current-page">1</span> de <span id="ext-total-pages">1</span></span>
                         <button onclick="changeExtPage(1)" class="bg-gray-700 px-3 py-1 rounded hover:bg-gray-600"><i class="fas fa-chevron-right"></i></button>
                     </div>
-                    <div class="flex items-center gap-3">
-                        <button onclick="changeExtZoom(-0.2)" title="Alejar (-)" class="bg-gray-700 p-2 rounded hover:bg-gray-600"><i class="fas fa-search-minus"></i></button>
-                        <button onclick="changeExtZoom(0.2)" title="Acercar (+)" class="bg-gray-700 p-2 rounded hover:bg-gray-600"><i class="fas fa-search-plus"></i></button>
-                        <button onclick="undoExt()" title="Deshacer (Ctrl+Z)" class="bg-gray-700 p-2 rounded hover:bg-gray-600"><i class="fas fa-undo"></i></button>
-                        <button onclick="redoExt()" title="Rehacer (Ctrl+Y)" class="bg-gray-700 p-2 rounded hover:bg-gray-600"><i class="fas fa-redo"></i></button>
+                    <div class="flex items-center gap-2">
+                        <button onclick="rotateExtPage(-90, false)" title="Girar página izquierda 90°" class="bg-gray-700 px-2 py-1 rounded hover:bg-gray-600 flex flex-col items-center justify-center min-w-[50px]">
+                            <i class="fas fa-reply text-sm"></i>
+                            <span class="text-[9px] leading-tight mt-0.5">Girar Izq</span>
+                        </button>
+                        <button onclick="rotateExtPage(90, false)" title="Girar página derecha 90°" class="bg-gray-700 px-2 py-1 rounded hover:bg-gray-600 flex flex-col items-center justify-center min-w-[50px]">
+                            <i class="fas fa-share text-sm"></i>
+                            <span class="text-[9px] leading-tight mt-0.5">Girar Der</span>
+                        </button>
+                        <button onclick="rotateExtPage(0, true)" title="Aplicar la rotación actual a todas las páginas siguientes" class="bg-blue-700 px-2 py-1 rounded hover:bg-blue-600 flex flex-col items-center justify-center min-w-[60px]">
+                            <i class="fas fa-copy text-sm"></i>
+                            <span class="text-[9px] leading-tight mt-0.5">Igualar +Sig</span>
+                        </button>
+                        <div class="h-6 w-px bg-gray-600 mx-1"></div>
+                        <button onclick="changeExtZoom(-0.2)" title="Alejar (-)" class="bg-gray-700 px-2 py-1 rounded hover:bg-gray-600 flex flex-col items-center justify-center min-w-[44px]">
+                            <i class="fas fa-search-minus text-sm"></i>
+                            <span class="text-[9px] leading-tight mt-0.5">Alejar</span>
+                        </button>
+                        <button onclick="changeExtZoom(0.2)" title="Acercar (+)" class="bg-gray-700 px-2 py-1 rounded hover:bg-gray-600 flex flex-col items-center justify-center min-w-[44px]">
+                            <i class="fas fa-search-plus text-sm"></i>
+                            <span class="text-[9px] leading-tight mt-0.5">Acercar</span>
+                        </button>
+                        <div class="h-6 w-px bg-gray-600 mx-1"></div>
+                        <button onclick="undoExt()" title="Deshacer (Ctrl+Z)" class="bg-gray-700 px-2 py-1 rounded hover:bg-gray-600 flex flex-col items-center justify-center min-w-[52px]">
+                            <i class="fas fa-undo-alt text-sm"></i>
+                            <span class="text-[9px] leading-tight mt-0.5">Deshacer</span>
+                        </button>
+                        <button onclick="redoExt()" title="Rehacer (Ctrl+Y)" class="bg-gray-700 px-2 py-1 rounded hover:bg-gray-600 flex flex-col items-center justify-center min-w-[48px]">
+                            <i class="fas fa-redo-alt text-sm"></i>
+                            <span class="text-[9px] leading-tight mt-0.5">Rehacer</span>
+                        </button>
                         <button onclick="openQueueModal()" class="relative bg-blue-600 hover:bg-blue-700 text-white px-3 py-2 rounded-lg font-bold flex items-center gap-2 transition shadow" title="Ver cola de impresión">
                             <i class="fas fa-print text-lg"></i>
                             <span id="ext-queue-badge" class="bg-red-500 text-white text-xs font-black px-2 py-0.5 rounded-full">0</span>
@@ -350,6 +376,7 @@
             ext_pdf_bytes: null,
             ext_pdf_doc: null,
             ext_pages_pool: [],
+            ext_rotations: {},
             ext_current_idx: 0,
             ext_range_ini: null,
             ext_range_fin: null,
@@ -892,6 +919,7 @@
             state.ext_filename = file.name;
             document.getElementById('ext-filename-display').innerText = file.name;
             state.ext_pages_pool = Array.from({length: state.ext_pdf_doc.numPages}, (_, i) => i + 1);
+            state.ext_rotations = {};
             state.ext_current_idx = 0;
             state.ext_queue = [];
             state.ext_history = [];
@@ -917,6 +945,22 @@
             }
         }, { passive: false });
 
+        function rotateExtPage(angle, applyToNext) {
+            if (!state.ext_pdf_doc || state.ext_pages_pool.length === 0) return;
+            const currentPNum = state.ext_pages_pool[state.ext_current_idx];
+            if (applyToNext) {
+                const targetRot = state.ext_rotations[currentPNum] || 0;
+                for (let i = state.ext_current_idx + 1; i < state.ext_pages_pool.length; i++) {
+                    const pNum = state.ext_pages_pool[i];
+                    state.ext_rotations[pNum] = targetRot;
+                }
+                toast(`Rotación igualada en todas las páginas siguientes`);
+            } else {
+                state.ext_rotations[currentPNum] = ((state.ext_rotations[currentPNum] || 0) + angle + 360) % 360;
+            }
+            updateExtViewer();
+        }
+
         async function updateExtViewer() {
             if (state.ext_pages_pool.length === 0) {
                 document.getElementById('ext-canvas-container').innerHTML = '<div class="text-white text-xl font-bold">¡Documento procesado por completo!</div>';
@@ -926,14 +970,15 @@
             }
             const pNum = state.ext_pages_pool[state.ext_current_idx];
             const page = await state.ext_pdf_doc.getPage(pNum);
+            const rot = (page.rotate + (state.ext_rotations[pNum] || 0)) % 360;
             const container = document.getElementById('ext-canvas-container');
             if (state.ext_zoom === null) {
-                const unscaledViewport = page.getViewport({ scale: 1 });
+                const unscaledViewport = page.getViewport({ scale: 1, rotation: rot });
                 const scaleX = (container.clientWidth - 40) / unscaledViewport.width;
                 const scaleY = (container.clientHeight - 40) / unscaledViewport.height;
                 state.ext_zoom = Math.min(scaleX, scaleY);
             }
-            const viewport = page.getViewport({ scale: state.ext_zoom });
+            const viewport = page.getViewport({ scale: state.ext_zoom, rotation: rot });
             const canvas = document.getElementById('extractor-canvas');
             const context = canvas.getContext('2d');
             canvas.height = viewport.height;
@@ -1251,11 +1296,8 @@
                             <span class="text-gray-400 px-2 cursor-grab"><i class="fas fa-grip-vertical"></i></span>
                             <span class="w-8 h-8 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center font-bold text-xs">${i + 1}</span>
                             <div>
-                                <div class="font-bold text-gray-800 text-sm flex items-center gap-2">
+                                <div class="font-bold text-gray-800 text-sm">
                                     ${item.nombre}
-                                    <button onclick="previewExtQueueItem(${i})" class="text-blue-500 hover:text-blue-700 text-sm" title="Previsualizar páginas extraídas">
-                                        <i class="fas fa-eye"></i>
-                                    </button>
                                 </div>
                                 <div class="text-xs text-gray-500">Páginas originales: <span class="font-semibold text-blue-600">${item.pags.join(', ')}</span> (${item.pags.length} pág${item.pags.length > 1 ? 's' : ''})</div>
                             </div>
@@ -1293,13 +1335,8 @@
             if (!item || !item.pags || item.pags.length === 0) return;
             showLoading("Cargando vista previa...");
             try {
-                const subDoc = await PDFLib.PDFDocument.create();
-                const origDoc = await PDFLib.PDFDocument.load(state.ext_pdf_bytes);
-                const copiedPages = await subDoc.copyPages(origDoc, item.pags.map(p => p - 1));
-                copiedPages.forEach(p => subDoc.addPage(p));
-                const subBytes = await subDoc.save();
-
-                state.currentModalPdfDoc = await pdfjsLib.getDocument({data: subBytes}).promise;
+                state.currentModalPagesList = item.pags;
+                state.currentModalPdfDoc = state.ext_pdf_doc;
                 state.currentModalPage = 1;
                 document.getElementById('modal-title').innerText = `Previa: ${item.nombre}`;
                 await updateModalContent(state.currentModalPdfDoc);
@@ -1345,7 +1382,7 @@
         async function executeExport(cod) {
             showLoading("Generando archivos PDF individuales...");
             try {
-                const pdfDoc = await PDFLib.PDFDocument.load(state.ext_pdf_bytes);
+                const pdfDoc = await PDFLib.PDFDocument.load(state.ext_pdf_bytes, { ignoreEncryption: true });
                 const zip = new JSZip();
                 const ordenBase = state.df_base.map(r => r[state.logicMode]);
                 
@@ -1365,7 +1402,15 @@
                 for (const item of state.ext_queue) {
                     const newPdf = await PDFLib.PDFDocument.create();
                     const copiedPages = await newPdf.copyPages(pdfDoc, item.pags.map(p => p - 1));
-                    copiedPages.forEach(p => newPdf.addPage(p));
+                    copiedPages.forEach((p, idx) => {
+                        const origPageNum = item.pags[idx];
+                        const extraRot = state.ext_rotations[origPageNum] || 0;
+                        if (extraRot !== 0) {
+                            const currentRot = p.getRotation().angle || 0;
+                            p.setRotation(PDFLib.degrees((currentRot + extraRot) % 360));
+                        }
+                        newPdf.addPage(p);
+                    });
                     
                     let prefijo;
                     const normNombre = (item.nombre || "").toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
@@ -1404,28 +1449,40 @@
         // --- MODAL PREVIEW (BETA 2) ---
         async function updateModalContent(pdfDoc) {
             const canvas = document.getElementById('modal-canvas');
-            const page = await pdfDoc.getPage(state.currentModalPage);
-            const viewport = page.getViewport({scale: 1.5});
+            const isQueuePreview = Array.isArray(state.currentModalPagesList);
+            const totalPages = isQueuePreview ? state.currentModalPagesList.length : pdfDoc.numPages;
+            const realPageNum = isQueuePreview ? state.currentModalPagesList[state.currentModalPage - 1] : state.currentModalPage;
+            
+            const page = await pdfDoc.getPage(realPageNum);
+            const extraRot = isQueuePreview ? (state.ext_rotations[realPageNum] || 0) : 0;
+            const rot = (page.rotate + extraRot) % 360;
+            const viewport = page.getViewport({ scale: 1.5, rotation: rot });
+            
             canvas.width = viewport.width; canvas.height = viewport.height;
             await page.render({canvasContext: canvas.getContext('2d'), viewport}).promise;
             const navControls = document.getElementById('modal-nav-controls');
             navControls.innerHTML = `
                 <button onclick="changeModalPage(-1)" class="bg-gray-100 hover:bg-gray-200 px-4 py-2 rounded-lg font-bold transition"><i class="fas fa-chevron-left mr-2"></i> Anterior</button>
-                <span class="font-bold text-gray-700">Página ${state.currentModalPage} de ${pdfDoc.numPages}</span>
+                <span class="font-bold text-gray-700">Página ${state.currentModalPage} de ${totalPages}</span>
                 <button onclick="changeModalPage(1)" class="bg-gray-100 hover:bg-gray-200 px-4 py-2 rounded-lg font-bold transition">Siguiente <i class="fas fa-chevron-right ml-2"></i></button>
             `;
         }
 
         function changeModalPage(delta) {
             if (!state.currentModalPdfDoc) return;
+            const totalPages = Array.isArray(state.currentModalPagesList) ? state.currentModalPagesList.length : state.currentModalPdfDoc.numPages;
             const newPage = state.currentModalPage + delta;
-            if (newPage >= 1 && newPage <= state.currentModalPdfDoc.numPages) {
+            if (newPage >= 1 && newPage <= totalPages) {
                 state.currentModalPage = newPage;
                 updateModalContent(state.currentModalPdfDoc);
             }
         }
 
-        function closePdfModal() { document.getElementById('pdf-modal').style.display = 'none'; state.currentModalPdfDoc = null; }
+        function closePdfModal() { 
+            document.getElementById('pdf-modal').style.display = 'none'; 
+            state.currentModalPdfDoc = null; 
+            state.currentModalPagesList = null;
+        }
 
         // --- EDITOR LISTA BASE ---
         async function loadEditorLB() {
