@@ -1411,9 +1411,7 @@
             try {
                 const pdfDoc = await PDFLib.PDFDocument.load(state.ext_pdf_bytes, { ignoreEncryption: true });
                 const zip = new JSZip();
-                const ordenBase = state.df_base.map(r => r[state.logicMode]);
-                
-                // Ordenar la cola: GUION siempre primero, luego el resto según Lista Base
+                // Mantener el orden exacto de la cola (respetando reordenación manual), asegurando solo que GUION vaya primero
                 state.ext_queue.sort((a, b) => {
                     const normA = (a.nombre || "").toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
                     const normB = (b.nombre || "").toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
@@ -1421,7 +1419,7 @@
                     const isB = normB.includes("GUION");
                     if (isA && !isB) return -1;
                     if (!isA && isB) return 1;
-                    return ordenBase.indexOf(a.nombre) - ordenBase.indexOf(b.nombre);
+                    return 0;
                 });
 
                 let counter = 1;
